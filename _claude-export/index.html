@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grant Writer — Prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Mono:wght@500&family=Inter:wght@500;600&display=swap">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/views.css">
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Framework stand-in (replaced by Vue 3 + Pinia + vue-router) -->
+<script src="js/core/gw.js"></script>
+<script src="js/core/icons.js"></script>
+
+<!-- Mock data (replaced by Laravel API calls) -->
+<script src="js/data/taxonomy.js"></script>
+<script src="js/data/library.js"></script>
+<script src="js/data/templates.js"></script>
+<script src="js/data/drafts.js"></script>
+<script src="js/data/editor.js"></script>
+
+<!-- Shared -->
+<script src="js/components/shared/AppShell.js"></script>
+<script src="js/components/shared/Toast.js"></script>
+<script src="js/components/shared/ConfirmDialog.js"></script>
+
+<!-- Flow 1 · Library & ingestion -->
+<script src="js/components/library/TaxonomyField.js"></script>
+<script src="js/components/library/UploadDialog.js"></script>
+<script src="js/components/library/SectionReviewDrawer.js"></script>
+<script src="js/components/library/GrantLibrary.js"></script>
+
+<!-- Flow 2 · Templates -->
+<script src="js/components/templates/TemplateDirectory.js"></script>
+<script src="js/components/templates/TagFilterRows.js"></script>
+<script src="js/components/templates/SectionLibraryBrowser.js"></script>
+<script src="js/components/templates/SectionConfig.js"></script>
+<script src="js/components/templates/TemplateBuilder.js"></script>
+
+<!-- Flow 3 · Drafts -->
+<script src="js/components/drafts/DraftsDirectory.js"></script>
+<script src="js/components/drafts/ComponentPicker.js"></script>
+<script src="js/components/drafts/DraftWizard.js"></script>
+<script src="js/components/drafts/ProgramComponentsTable.js"></script>
+<script src="js/components/drafts/EditorBlocks.js"></script>
+<script src="js/components/drafts/ImageLibraryDialog.js"></script>
+<script src="js/components/drafts/RegeneratePanel.js"></script>
+<script src="js/components/drafts/DraftEditor.js"></script>
+
+<!-- Prototype-only -->
+<script src="js/components/dev/ScreenPicker.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

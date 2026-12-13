@@ -1,0 +1,16 @@
+# PRIME Grant Writer Prototype
+
+Frontend-only Nuxt 3 prototype for Scientific Affairs › Grant Writer (PRIME Admin 3). There is no backend.
+
+Product behavior is in `docs/project-context.md` and `IMPLEMENTATION.md` (Section 8 business rules). `_claude-export/` is an archived static HTML/CSS/JS reference — do not edit it.
+
+## Code
+
+- Vue 3 Composition API with `<script setup lang="ts">`.
+- Strict TypeScript. Do not use `any`. Type props, emits, store state, and mock records.
+- Rely on Nuxt auto-imports (`ref`, `computed`, `usePrototypeStore`, `navigateTo`). Use explicit imports only for types (`import type`) and utilities (`~/utils/...`).
+- Style with Tailwind utilities and Prime Admin 3 CSS tokens in `assets/css/main.css`.
+- Use Pinia for application state and every mocked backend record.
+- Register every async prototype timer (`setTimeout`/`setInterval`) through `usePrototypeStore().registerTimeout` / `registerInterval` so switching scenarios or resetting cancels all in-flight work cleanly.
+- Keep pages thin: route, read the store, compose components.
+- Do not add an API client. All mock data and state transitions live in Pinia stores.

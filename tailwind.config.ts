@@ -1,0 +1,57 @@
+import type { Config } from 'tailwindcss'
+
+export default {
+  content: [
+    './components/**/*.{js,vue,ts}',
+    './layouts/**/*.vue',
+    './pages/**/*.vue',
+    './composables/**/*.{js,ts}',
+    './plugins/**/*.{js,ts}',
+    './app.vue',
+  ],
+  theme: {
+    extend: {
+      colors: {
+        'gw-primary': 'var(--gw-primary)',
+        'gw-primary-700': 'var(--gw-primary-700)',
+        'gw-primary-50': 'var(--gw-primary-50)',
+        'gw-brand-cyan': 'var(--gw-brand-cyan)',
+        'gw-ink': 'var(--gw-ink)',
+        'gw-ink-2': 'var(--gw-ink-2)',
+        'gw-ink-3': 'var(--gw-ink-3)',
+        'gw-muted': 'var(--gw-ink-muted)',
+        'gw-faint': 'var(--gw-ink-faint)',
+        'gw-disabled': 'var(--gw-ink-disabled)',
+        'gw-surface-2': 'var(--gw-surface-2)',
+        'gw-surface-3': 'var(--gw-surface-3)',
+        'gw-surface-4': 'var(--gw-surface-4)',
+        'gw-line': 'var(--gw-line)',
+        'gw-sidebar': 'var(--gw-sidebar)',
+        'gw-sidebar-active': 'var(--gw-sidebar-active)',
+        'gw-success': 'var(--gw-success)',
+        'gw-success-bg': 'var(--gw-success-bg)',
+        'gw-success-ink': 'var(--gw-success-ink)',
+        'gw-error': 'var(--gw-error)',
+        'gw-error-bg': 'var(--gw-error-bg)',
+        'gw-warning': 'var(--gw-warning)',
+        'gw-warning-bg': 'var(--gw-warning-bg)',
+        'gw-warning-ink': 'var(--gw-warning-ink)',
+        'gw-warning-ink-2': 'var(--gw-warning-ink-2)',
+        'gw-warning-line': 'var(--gw-warning-line)',
+        'gw-unsaved': 'var(--gw-unsaved)',
+      },
+      fontFamily: {
+        sans: ['Roboto', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        title: ['Inter', 'Roboto', 'sans-serif'],
+        mono: ['Roboto Mono', 'ui-monospace', 'monospace'],
+      },
+      boxShadow: {
+        'gw-btn': 'var(--gw-shadow-btn)',
+        'gw-menu': 'var(--gw-shadow-menu)',
+        'gw-dialog': 'var(--gw-shadow-dialog)',
+        'gw-toast': 'var(--gw-shadow-toast)',
+      },
+    },
+  },
+  plugins: [],
+} satisfies Config

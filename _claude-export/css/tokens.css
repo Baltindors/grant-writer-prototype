@@ -1,0 +1,66 @@
+/*
+ * Prime Admin 3 design tokens used by the Grant Writer prototype.
+ * In Vue these become the Vuetify theme (colors) plus Tailwind theme.extend (spacing, radius, shadows).
+ * See IMPLEMENTATION.md › "Design tokens".
+ */
+:root {
+  /* Brand */
+  --gw-primary: #1976D2;          /* Vuetify primary */
+  --gw-primary-700: #1147A1;      /* active tab, headings, H1 outline */
+  --gw-primary-50: #EEF5FC;       /* rgb(238,245,252) selected rows, sub-panels */
+  --gw-primary-12: rgba(25,118,210,0.12); /* chips, tonal buttons */
+  --gw-primary-04: rgba(25,118,210,0.04);
+  --gw-brand-cyan: #00ADEE;       /* "ADMIN" in the logo */
+
+  /* Ink */
+  --gw-ink: #212121;
+  --gw-ink-2: #424242;
+  --gw-ink-3: #616161;
+  --gw-ink-muted: #666666;
+  --gw-ink-faint: #757575;
+  --gw-ink-disabled: #9E9E9E;
+
+  /* Surfaces & lines */
+  --gw-bg: #ffffff;
+  --gw-surface-2: #FAFAFA;
+  --gw-surface-3: #F5F5F5;
+  --gw-surface-4: #EEEEEE;
+  --gw-line: #E0E0E0;
+  --gw-line-2: rgba(0,0,0,0.12);
+  --gw-line-input: rgba(0,0,0,0.42);
+  --gw-sidebar: #424242;
+  --gw-sidebar-active: #1e1e1e;
+
+  /* Status */
+  --gw-success: rgb(46,125,50);
+  --gw-success-bg: rgb(232,245,233);
+  --gw-success-ink: rgb(27,94,32);
+  --gw-error: rgb(211,47,47);
+  --gw-error-bg: rgb(253,237,237);
+  --gw-warning: rgb(237,108,2);       /* NEW badge, needs-review rail */
+  --gw-warning-bg: rgb(255,244,229);  /* staging banner, needs-review badge */
+  --gw-warning-ink: rgb(102,60,0);
+  --gw-warning-ink-2: rgb(173,77,0);
+  --gw-warning-line: rgb(255,204,128);
+  --gw-unsaved: rgb(233,143,40);
+
+  /* Type */
+  --gw-font: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gw-font-title: Inter, Roboto, sans-serif; /* modal titles */
+  --gw-font-mono: "Roboto Mono", ui-monospace, monospace;
+
+  /* Shape & elevation */
+  --gw-radius-sm: 4px;
+  --gw-radius: 6px;
+  --gw-radius-lg: 8px;
+  --gw-radius-pill: 999px;
+  --gw-shadow-btn: 0 1px 5px 0 rgba(0,0,0,0.12), 0 2px 2px 0 rgba(0,0,0,0.14), 0 3px 1px -2px rgba(0,0,0,0.20);
+  --gw-shadow-menu: 0 5px 5px -3px rgba(0,0,0,0.2), 0 8px 10px 1px rgba(0,0,0,0.14), 0 3px 14px 2px rgba(0,0,0,0.12);
+  --gw-shadow-dialog: 0 9px 46px 8px rgba(0,0,0,0.12), 0 24px 38px 3px rgba(0,0,0,0.14), 0 11px 15px -7px rgba(0,0,0,0.20);
+  --gw-shadow-toast: 0 20px 25px -5px rgba(0,0,0,0.10), 0 8px 10px -6px rgba(0,0,0,0.10);
+  --gw-scrim: rgba(33,33,33,0.46);
+
+  /* Layout */
+  --gw-sidebar-w: 190px;
+  --gw-page-pad: 32px;
+}
