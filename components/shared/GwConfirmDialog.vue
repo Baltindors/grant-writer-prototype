@@ -33,7 +33,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <button type="button" class="gw-btn gw-btn--outlined" @click="confirm.cancel()">
           Cancel
         </button>
-        <button type="button" class="gw-btn gw-btn--danger" @click="confirm.confirm()">
+        <button
+          type="button"
+          class="gw-btn"
+          :class="confirm.tone === 'primary' ? 'gw-btn--primary' : 'gw-btn--danger'"
+          @click="confirm.confirm()"
+        >
           {{ confirm.confirmLabel }}
         </button>
       </div>

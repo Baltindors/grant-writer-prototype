@@ -70,7 +70,8 @@ const libEntry = computed(() =>
   ) || null,
 )
 
-const libCount = computed(() => (libEntry.value ? libEntry.value.count : 0))
+const libCount = computed(() => (libEntry.value && !libEntry.value.archived ? libEntry.value.count : 0))
+const isArchivedSource = computed(() => templates.isSectionArchived(props.section.title))
 
 function addTag(dim: TagDim, val: string) {
   const next = structuredClone(effectiveFilters.value)
@@ -174,6 +175,32 @@ function pickRule(nextRule: SectionRule) {
 
     <!-- Pane Body -->
     <div class="flex flex-col gap-[18px] px-5 py-[18px]">
+      <!-- Retired / Archived Source Warning -->
+      <div
+        v-if="isArchivedSource"
+        role="status"
+        class="flex flex-wrap items-center gap-3 rounded-md border border-gw-warning-line bg-gw-warning-50 px-3.5 py-2.5 text-xs text-gw-warning-ink-2"
+      >
+        <GwIcon name="warn" :size="16" class="shrink-0 text-gw-warning" />
+        <div class="min-w-0 flex-1">
+          <span class="font-medium text-gw-ink">0 active library samples · Source archived.</span>
+          The historical grant backing “{{ section.title }}” was removed or remapped. Replace this section with an active library heading or switch its rule to Leave Blank.
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button type="button" class="gw-btn gw-btn--outlined gw-btn--xs bg-white" @click="$emit('openReplace')">
+            Replace section
+          </button>
+          <button
+            v-if="section.rule !== 'blank'"
+            type="button"
+            class="gw-btn gw-btn--text gw-btn--xs"
+            @click="pickRule('blank')"
+          >
+            Leave Blank
+          </button>
+        </div>
+      </div>
+
       <!-- Section Picker & Heading Level -->
       <div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.6fr)_minmax(180px,1fr)]">
         <div class="flex flex-col gap-1">
@@ -188,7 +215,13 @@ function pickRule(nextRule: SectionRule) {
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="font-medium text-gw-ink">{{ section.title }}</span>
               <span class="text-[11.5px] text-gw-faint">
-                {{ libCount ? `From the section library · found in ${libCount} grants` : 'From the section library' }}
+                {{
+                  isArchivedSource
+                    ? '0 active library samples · Source archived'
+                    : libCount
+                      ? `From the section library · found in ${libCount} ${libCount === 1 ? 'grant' : 'grants'}`
+                      : 'From the section library'
+                }}
               </span>
             </span>
             <button type="button" class="gw-btn gw-btn--text gw-btn--sm" @click="$emit('openReplace')">

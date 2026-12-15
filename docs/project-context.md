@@ -40,3 +40,29 @@ Living map for this prototype. Update this file when routes, stores, or scenario
 - **Direct OpenXML compilation (`.dotx` + `ZipArchive` / `XMLWriter`):** On `.docx` export, the Laravel backend compiles the TipTap JSON AST directly into PRIME's master `.dotx` template using `ZipArchive` and `XMLWriter`—preserving corporate Word styles, headers/footers, and custom tables without lossy HTML-to-Word conversion.
 - **8.5" × 11" Print Canvas (`816px` × `min-height: 1056px`) & Carlito Metrics:** The editor renders inside a fixed-width `816px` white print canvas using `Carlito` (Google Font metric-compatible with Microsoft Calibri, falling back cleanly) so line wrapping closely mirrors Word, while communicating clearly that final pagination is calculated by Microsoft Word on export.
 - **Strict Template-Level Locking & `Use Latest` Version Pinning:** Content locking is strictly controlled at the template level (`Locked by template · not editable`; no writer-side unlock toggle in the editor). Sections configured with `Use Latest` pin their resolved boilerplate version at draft generation time so subsequent library uploads do not silently mutate an in-progress draft.
+
+## Production Semantics: Historical Grant Lifecycle (Library Contextual Actions)
+
+In the Library tab (`/library`), each historical grant row exposes a three-dot (`⋮`) contextual menu with four actions. While the prototype simulates these transitions in-memory via Pinia, the production Laravel 11 backend enforces the following database and storage contracts:
+
+1. **Review sections (Remapping & Inline Section Creation):**
+   - Remapping a parsed snippet from Section A to Section B updates the snippet's section foreign key and recalculates aggregate sample counts (`n`) across both sections inside a single transaction.
+   - If remapping the last active snippet out of Section A leaves `remaining_active_snippets = 0`, Section A is soft-retired (`archived = true` / added to `archivedItems`) rather than hard-deleted so hierarchy metadata (`H1`/`H2`/`H3` level and parent category) is preserved.
+   - Creating an inline section whose name matches a previously retired section (case-insensitive) reactivates that existing section record in place (`archived = false`, `n = 1`) rather than creating duplicate section rows.
+   - Unsaved edits in `SectionReviewDrawer.vue` trigger a dirty-state discard confirmation before closing.
+
+2. **Download `.docx`:**
+   - In production, streams the original uploaded `.docx` artifact directly from object storage (S3/Azure Blob) with its original filename.
+   - In the prototype, returns the in-memory `File` uploaded during the current session if present, or synthesizes a valid `.docx` Blob (`buildHistoricalGrantDocxBlob`) for pre-seeded mock grants.
+
+3. **Re-index document (Full Re-ingestion & Atomic Reconciliation):**
+   - Requires explicit user confirmation warning that re-indexing reprocesses the grant from scratch and overwrites any manual section remappings.
+   - While re-indexing is in progress, mutating contextual actions (`Review sections`, `Re-index document`, `Remove from library`) are disabled for that row to prevent race conditions.
+   - **Production DB behavior:** Re-runs the ingestion/LLM parsing pipeline against the original stored `.docx` artifact in object storage, revalidates every extracted snippet against the *current* active taxonomy, and executes transactional database mutations that physically move/reallocate snippet records across section tables/foreign keys while recalculating aggregate section sample counts (`n`).
+   - **Atomic cutover:** Existing `g.sections` and aggregate `n` counts remain intact during Stages 1–3 and swap atomically upon completion so mid-flight tab navigation or resets never double-decrement or desynchronize counts.
+
+4. **Remove from library (Soft-Delete & Cascading `n = 0` Section Retirement):**
+   - Before executing, computes and displays exact impact numbers in a destructive confirmation dialog (total sample snippets to archive and unique sections whose remaining active sample count will drop to `0`).
+   - **Soft-delete & template isolation:** Soft-archives the grant (`archived = true`, `archived_at`), all child sample snippets, and its `pastGrants` index entry. Archived snippets are strictly excluded from `activeSectionLibrary`, new template creation, passage estimation, and RAG retrieval. Existing drafts that already copied text keep their content.
+   - **Cascading `remaining_active = 0` retirement:** Evaluates each section by subtracting the grant's exact per-section snippet contribution (handling multi-snippet same-grant contributions where `n > 1` all come from the removed grant). Any section whose remaining active count reaches `0` is soft-retired in both `sectionLibrary` and `taxonomy` (`archivedItems`, preserving parent category & `itemLevels` for snapshot safety), cascading upward if retiring children leaves an empty parent node.
+   - **Existing templates referencing a retired section:** Previously saved templates never crash; `SectionConfigPane.vue` displays a non-blocking `0 active library samples · Source archived` warning banner with one-click actions to **Replace section** or switch to **Leave Blank**, while `resolveSectionRetrieval` falls back cleanly to `tier: 'none'`.

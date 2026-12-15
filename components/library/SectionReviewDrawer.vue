@@ -9,10 +9,26 @@ interface CardDraft {
 
 const library = useLibraryStore()
 const taxonomy = useTaxonomyStore()
+const confirm = useConfirmStore()
 
 const filter = ref<'review' | 'auto'>('review')
 const draft = ref<Record<string, CardDraft>>({})
+const initialDraft = ref<Record<string, CardDraft>>({})
 const attemptedSave = ref(false)
+
+const isDirty = computed(() => {
+  const keys = Object.keys(draft.value)
+  if (keys.length !== Object.keys(initialDraft.value).length) return true
+  for (const key of keys) {
+    const a = draft.value[key]
+    const b = initialDraft.value[key]
+    if (!a || !b) return true
+    if (a.mode !== b.mode || a.existingType !== b.existingType || a.customName.trim() !== b.customName.trim()) {
+      return true
+    }
+  }
+  return false
+})
 
 const grant = computed(() =>
   library.reviewDrawerGrantId
@@ -45,6 +61,7 @@ watch(
       next[sec.id] = buildInitialDraft(sec)
     }
     draft.value = next
+    initialDraft.value = structuredClone(next)
     const hasFlagged = g.sections.some(s => s.needsReview)
     filter.value = hasFlagged ? 'review' : 'auto'
   },
@@ -106,22 +123,6 @@ const inheritedTags = computed(() => {
   ]
 })
 
-function unsavedNewNamesFor(excludeSecId: string): string[] {
-  const seen = new Set<string>()
-  const existingLc = new Set(taxonomy.allSectionTypes.map(t => t.toLowerCase()))
-  const result: string[] = []
-  for (const [id, d] of Object.entries(draft.value)) {
-    if (id === excludeSecId || d.mode !== 'new') continue
-    const clean = d.customName.trim()
-    if (!clean) continue
-    const key = clean.toLowerCase()
-    if (existingLc.has(key) || seen.has(key)) continue
-    seen.add(key)
-    result.push(clean)
-  }
-  return result
-}
-
 function updateCard(secId: string, patch: Partial<CardDraft>) {
   const cur = draft.value[secId]
   if (!cur) return
@@ -139,16 +140,6 @@ function onSelectChange(secId: string, rawValue: string) {
     updateCard(secId, {
       mode: 'new',
       existingType: '',
-    })
-    return
-  }
-
-  if (rawValue.startsWith('__draft_new::')) {
-    const sharedName = rawValue.slice('__draft_new::'.length)
-    updateCard(secId, {
-      mode: 'new',
-      existingType: '',
-      customName: sharedName,
     })
     return
   }
@@ -188,9 +179,25 @@ function saveMappings() {
   library.saveSectionMappings(grant.value.id, payload)
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && library.reviewDrawerGrantId) {
+function requestClose() {
+  if (!isDirty.value) {
     library.closeReviewDrawer()
+    return
+  }
+  confirm.ask(
+    'Discard unsaved changes?',
+    'You have unsaved section mapping edits. Closing the drawer now will discard those changes.',
+    'Discard changes',
+    () => {
+      library.closeReviewDrawer()
+    },
+    'danger',
+  )
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && library.reviewDrawerGrantId && !confirm.open) {
+    requestClose()
   }
 }
 
@@ -205,7 +212,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       class="fixed inset-0 z-[55] border-0 bg-[var(--gw-scrim)]"
       aria-label="Close"
       tabindex="-1"
-      @click="library.closeReviewDrawer()"
+      @click="requestClose()"
     />
     <aside
       role="dialog"
@@ -220,7 +227,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </h2>
           <p class="mt-0.5 text-gw-muted">{{ grant.title }}</p>
         </div>
-        <button type="button" class="gw-icon-btn" aria-label="Close" @click="library.closeReviewDrawer()">
+        <button type="button" class="gw-icon-btn" aria-label="Close" @click="requestClose()">
           <GwIcon name="close" />
         </button>
       </div>
@@ -322,25 +329,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 :value="sec.draft.mode === 'new' ? '__new' : sec.draft.existingType"
                 @change="onSelectChange(sec.id, ($event.target as HTMLSelectElement).value)"
               >
-                <optgroup
-                  v-for="cat in taxonomy.sectionTypeCategories"
-                  :key="cat.name"
-                  :label="cat.name"
+                <option
+                  v-for="opt in taxonomy.sectionTypeOptions"
+                  :key="opt.value"
+                  :value="opt.value"
                 >
-                  <option v-for="item in cat.items" :key="item" :value="item">{{ item }}</option>
-                </optgroup>
-                <optgroup
-                  v-if="unsavedNewNamesFor(sec.id).length > 0"
-                  label="New sections in this grant"
-                >
-                  <option
-                    v-for="name in unsavedNewNamesFor(sec.id)"
-                    :key="name"
-                    :value="`__draft_new::${name}`"
-                  >
-                    {{ name }} (new)
-                  </option>
-                </optgroup>
+                  {{ opt.label }}
+                </option>
                 <option value="__new">+ Create / name new section…</option>
               </select>
             </label>
@@ -384,9 +379,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
       <div class="flex flex-wrap items-center gap-3 border-t border-[var(--gw-line-2)] py-3.5 pl-7 pr-5">
         <span class="min-w-[200px] flex-1 text-xs text-gw-muted">
-          The grant is already live. Saving updates its section tags and adds new sections to the Template Builder.
+          <span v-if="isDirty" class="mr-1.5 inline-flex items-center rounded bg-gw-warning-50 px-1.5 py-0.5 font-medium text-gw-warning-ink-2">
+            Unsaved changes
+          </span>
+          The grant is already live. Saving updates its section tags and recalculates section counts in the Template Builder.
         </span>
-        <button type="button" class="gw-btn gw-btn--outlined" @click="library.closeReviewDrawer()">
+        <button type="button" class="gw-btn gw-btn--outlined" @click="requestClose()">
           Cancel
         </button>
         <button type="button" class="gw-btn gw-btn--primary" @click="saveMappings">

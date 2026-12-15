@@ -32,6 +32,8 @@ export interface GrantSection {
   resolved?: boolean
   matchKind?: SectionMatchKind
   inheritedTags?: GrantSectionInheritedTags
+  archived?: boolean
+  manuallyMapped?: boolean
 }
 
 export interface SectionMappingUpdate {
@@ -61,11 +63,30 @@ export interface GrantRecord {
   newValues?: number
   ingest?: GrantIngestState | null
   sections?: GrantSection[] | null
+  archived?: boolean
+  archivedAt?: string
+  hasManualEdits?: boolean
+  lastReindexedAt?: string
+}
+
+export interface GrantRemovalImpact {
+  grantId: string
+  grantTitle: string
+  snippetCount: number
+  sectionsToRetire: string[]
 }
 
 export interface SectionTypeCategory {
   name: string
   items: string[]
+  itemLevels?: Record<string, 1 | 2 | 3>
+  archivedItems?: string[]
+}
+
+export interface SectionTypeOption {
+  value: string
+  label: string
+  level: 1 | 2 | 3
 }
 
 export interface TaxonomyState {
@@ -123,6 +144,7 @@ export interface SectionLibraryEntry {
   rule: ConfiguredSectionRule
   count: number
   grouping?: string
+  archived?: boolean
 }
 
 export interface PastGrantMatch {
@@ -138,6 +160,7 @@ export interface PastGrantMatch {
   supporter: string[]
   partner: string[]
   sections?: string[]
+  archived?: boolean
 }
 
 export interface SectionPassageEstimate {

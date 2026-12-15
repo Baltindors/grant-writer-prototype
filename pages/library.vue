@@ -10,7 +10,7 @@ const openMenuId = ref<string | null>(null)
 const menuPos = ref<{ top: number; left: number }>({ top: 0, left: 0 })
 
 const openMenuGrant = computed(() =>
-  openMenuId.value ? library.grants.find(g => g.id === openMenuId.value) || null : null,
+  openMenuId.value ? library.activeGrants.find(g => g.id === openMenuId.value) || null : null,
 )
 
 function closeMenu() {
@@ -63,8 +63,7 @@ function handleReview(id: string) {
 
 function handleDownload(id: string) {
   openMenuId.value = null
-  const g = library.grants.find(x => x.id === id)
-  if (g) notifications.push(`Downloading ${g.file}.`, { kind: 'info' })
+  library.downloadGrantDocx(id)
 }
 
 function handleReindex(id: string) {
@@ -88,7 +87,7 @@ function handleRemove(id: string) {
       <div class="flex flex-wrap items-start justify-between gap-4 px-8 pb-4 pt-6">
         <div>
           <h2 id="lib-title" class="text-[22px] font-normal uppercase leading-[30px] tracking-[0.5px]">
-            Grant Library ({{ library.grants.length }})
+            Grant Library ({{ library.activeGrants.length }})
           </h2>
           <p class="mt-1 max-w-[680px] text-gw-muted">
             Finalized historical grants, parsed and stored in the semantic database for retrieval when drafting new proposals.
@@ -102,7 +101,7 @@ function handleRemove(id: string) {
 
       <!-- Day 0 Empty State -->
       <GwEmptyState
-        v-if="library.grants.length === 0"
+        v-if="library.activeGrants.length === 0"
         icon="upload"
         title="No historical grants ingested yet"
         description="Upload finalized .docx proposals to build your semantic library, automatically seed controlled taxonomies (Therapeutic Areas, Disease States, Program Formats, Supporters), and extract reusable headings for the Section Library."
@@ -134,7 +133,7 @@ function handleRemove(id: string) {
             </thead>
             <tbody>
               <tr
-                v-for="g in library.grants"
+                v-for="g in library.activeGrants"
                 :key="g.id"
                 class="border-b border-gw-surface-4 align-top"
                 :class="g.isFresh ? 'bg-gw-primary-50' : ''"
@@ -214,6 +213,14 @@ function handleRemove(id: string) {
                 </td>
                 <td class="px-3 py-3">
                   <span
+                    v-if="g.ingest"
+                    class="inline-flex items-center gap-1.5 font-medium text-gw-primary"
+                  >
+                    <GwIcon name="spinner" :size="12" spin />
+                    {{ g.ingest.isReindex ? 'Re-indexing' : 'Indexing' }}
+                  </span>
+                  <span
+                    v-else
                     class="inline-flex items-center gap-1.5 font-medium"
                     :class="g.status === 'Approved' ? 'text-gw-success' : 'text-gw-error'"
                   >
@@ -247,7 +254,7 @@ function handleRemove(id: string) {
               <option>25</option>
             </select>
           </label>
-          <span>1–{{ library.grants.length }} of {{ library.grants.length }}</span>
+          <span>1–{{ library.activeGrants.length }} of {{ library.activeGrants.length }}</span>
         </div>
       </template>
     </section>
@@ -267,17 +274,40 @@ function handleRemove(id: string) {
         class="gw-menu fixed z-[51] w-[220px]"
         :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }"
       >
-        <button type="button" role="menuitem" class="gw-menu__item" @click="handleReview(openMenuGrant.id)">
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item disabled:cursor-not-allowed disabled:opacity-45"
+          :disabled="Boolean(openMenuGrant.ingest)"
+          @click="handleReview(openMenuGrant.id)"
+        >
           <GwIcon name="list" /> Review sections
         </button>
-        <button type="button" role="menuitem" class="gw-menu__item" @click="handleDownload(openMenuGrant.id)">
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item"
+          @click="handleDownload(openMenuGrant.id)"
+        >
           <GwIcon name="download" /> Download .docx
         </button>
-        <button type="button" role="menuitem" class="gw-menu__item" @click="handleReindex(openMenuGrant.id)">
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item disabled:cursor-not-allowed disabled:opacity-45"
+          :disabled="Boolean(openMenuGrant.ingest)"
+          @click="handleReindex(openMenuGrant.id)"
+        >
           <GwIcon name="refresh" /> Re-index document
         </button>
         <div class="my-1.5 h-px bg-gw-surface-4" />
-        <button type="button" role="menuitem" class="gw-menu__item text-gw-error" @click="handleRemove(openMenuGrant.id)">
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item text-gw-error disabled:cursor-not-allowed disabled:opacity-45"
+          :disabled="Boolean(openMenuGrant.ingest)"
+          @click="handleRemove(openMenuGrant.id)"
+        >
           <GwIcon name="trash" /> Remove from library
         </button>
       </div>

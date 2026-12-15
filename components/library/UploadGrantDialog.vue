@@ -18,6 +18,7 @@ const dragOver = ref(false)
 const activePreset = ref<SampleUploadPreset>(SAMPLE_UPLOAD_PRESETS[0])
 const scanSteps = ref<Array<[string, string]>>([])
 const customFileTitle = ref<string | null>(null)
+const uploadedRawFile = ref<File | null>(null)
 
 const title = ref('')
 const ta = ref<TaxonomyTag | null>(null)
@@ -156,6 +157,7 @@ function resetLocal() {
   supporters.value = []
   status.value = 'Approved'
   fmtWarn.value = ''
+  uploadedRawFile.value = null
 }
 
 function runScan(preset: SampleUploadPreset, titleOverride?: string | null) {
@@ -178,7 +180,7 @@ function parsePresetBytes(sizeLabel: string): number {
   return Math.round(mb * 1024 * 1024)
 }
 
-function takeFile(file: { name: string; size: number } | null, presetOverride?: SampleUploadPreset) {
+function takeFile(file: File | { name: string; size: number } | null, presetOverride?: SampleUploadPreset) {
   if (!file) return
   if (!/\.docx$/i.test(file.name)) {
     stage.value = 'empty'
@@ -186,6 +188,7 @@ function takeFile(file: { name: string; size: number } | null, presetOverride?: 
     dragOver.value = false
     return
   }
+  uploadedRawFile.value = typeof File !== 'undefined' && file instanceof File ? file : null
   const matchedPreset = presetOverride || SAMPLE_UPLOAD_PRESETS.find(p => lc(p.fileName) === lc(file.name))
   const chosenPreset = matchedPreset || SAMPLE_UPLOAD_PRESETS[0]
   activePreset.value = chosenPreset
@@ -363,6 +366,7 @@ function submitIngest() {
     status: status.value,
     newValues: newCount.value,
     sections: activePreset.value.sections,
+    rawFile: uploadedRawFile.value || undefined,
   })
   resetLocal()
 }

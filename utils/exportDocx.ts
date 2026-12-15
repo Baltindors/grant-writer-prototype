@@ -12,7 +12,7 @@ import {
   TextRun,
   WidthType,
 } from 'docx'
-import type { EditorDraftDoc, ProgramComponentRow } from '~/types/grantWriter'
+import type { EditorDraftDoc, GrantRecord, ProgramComponentRow } from '~/types/grantWriter'
 
 export function parseLearnerNumber(raw: string): number {
   const n = Number.parseInt(String(raw || '').replace(/[^0-9]/g, ''), 10)
@@ -174,6 +174,77 @@ export async function buildDraftDocxBlob(
     sections: [{ children }],
   })
 
+  return Packer.toBlob(wordDoc)
+}
+
+export async function buildHistoricalGrantDocxBlob(grant: GrantRecord): Promise<Blob> {
+  const children: Array<Paragraph> = [
+    new Paragraph({
+      children: [new TextRun({ text: 'PRIME EDUCATION · HISTORICAL GRANT ARCHIVE', bold: true, color: '1147A1', size: 20 })],
+      spacing: { after: 120 },
+    }),
+    new Paragraph({
+      text: grant.title,
+      heading: HeadingLevel.TITLE,
+      spacing: { after: 140 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `${grant.ta}  •  ${grant.disease}  •  Status: ${grant.status}  •  Ingested: ${grant.date}`,
+          color: '616161',
+          size: 20,
+        }),
+      ],
+      spacing: { after: 80 },
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `Formats: ${grant.formats.join(', ') || '—'}   |   Supporters: ${grant.supporters.join(', ') || '—'}`,
+          color: '616161',
+          size: 19,
+        }),
+      ],
+      spacing: { after: 280 },
+    }),
+  ]
+
+  const sections = (grant.sections || []).filter(s => !s.archived)
+  if (sections.length > 0) {
+    for (const sec of sections) {
+      const headingLevel =
+        sec.level === 1 ? HeadingLevel.HEADING_1 : sec.level === 2 ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_3
+      children.push(
+        new Paragraph({
+          text: sec.heading,
+          heading: headingLevel,
+          spacing: { before: 220, after: 100 },
+        }),
+        new Paragraph({
+          text: sec.excerpt,
+          spacing: { after: 140 },
+        }),
+      )
+    }
+  }
+  else {
+    children.push(
+      new Paragraph({
+        text: 'Parsed Historical Grant Content',
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 200, after: 120 },
+      }),
+      new Paragraph({
+        text: `Placeholder .docx export generated for demo historical grant “${grant.title}” (${grant.file}). In production, this downloads the original uploaded .docx artifact from object storage.`,
+        spacing: { after: 140 },
+      }),
+    )
+  }
+
+  const wordDoc = new Document({
+    sections: [{ children }],
+  })
   return Packer.toBlob(wordDoc)
 }
 

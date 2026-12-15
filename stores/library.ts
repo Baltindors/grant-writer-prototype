@@ -1,10 +1,12 @@
 import type {
   FundingStatus,
   GrantRecord,
+  GrantRemovalImpact,
   GrantSection,
   SectionMappingUpdate,
 } from '~/types/grantWriter'
 import { SAMPLE_UPLOAD_PRESETS } from '~/data/sampleUploads'
+import { buildHistoricalGrantDocxBlob, triggerBrowserDownload } from '~/utils/exportDocx'
 import { matchSectionsAgainstDatabase } from '~/utils/sectionMatcher'
 
 export type UploadPresetScenario = 'empty' | 'scanning' | 'review'
@@ -15,9 +17,16 @@ export const useLibraryStore = defineStore('library', () => {
   const uploadInitialScenario = ref<UploadPresetScenario>('empty')
   const uploadInitialPresetId = ref<string>('hr-mds')
   const reviewDrawerGrantId = ref<string | null>(null)
+  /** Non-serialized in-memory registry of real .docx Files uploaded during the active session. */
+  const uploadedFiles = new Map<string, File>()
+
+  const activeGrants = computed<GrantRecord[]>(() =>
+    grants.value.filter(g => !g.archived),
+  )
 
   function loadFromSnapshot(list: GrantRecord[]) {
     grants.value = structuredClone(list)
+    uploadedFiles.clear()
     uploadDialogOpen.value = false
     reviewDrawerGrantId.value = null
   }
@@ -240,17 +249,41 @@ export const useLibraryStore = defineStore('library', () => {
 
     proto.registerInterval(`ingest-${grantId}`, stepMs, () => {
       const g = grants.value.find(x => x.id === grantId)
-      if (!g || !g.ingest) {
+      if (!g || !g.ingest || g.archived) {
         proto.clearTimer(`ingest-${grantId}`)
         return
       }
       g.ingest.at += 1
       if (g.ingest.at >= 4) {
         proto.clearTimer(`ingest-${grantId}`)
-        const hydrated = hydrateIngestedSections(g, sectionsTemplate)
-        g.sections = hydrated
-        g.ingest = null
-        templates.addFromIngestedGrant(g)
+
+        if (isReindex) {
+          // Atomic Stage-4 swap: keep prior g.sections & sectionLibrary counts intact during
+          // Stages 1–3 so tab switches or mid-interval resets never double-decrement or desync.
+          const previousLabels = (g.sections || [])
+            .filter(s => !s.archived)
+            .map(sec => sec.type && sec.type !== '__new' ? sec.type : (sec.customTypeName || sec.heading))
+
+          const hydrated = hydrateIngestedSections(g, sectionsTemplate)
+          g.sections = hydrated
+          g.hasManualEdits = false
+          g.date = 'Re-indexed today'
+          g.lastReindexedAt = new Date().toISOString()
+          g.ingest = null
+
+          if (previousLabels.length > 0) {
+            templates.syncSectionLibraryForGrant(g, previousLabels)
+          }
+          else {
+            templates.addFromIngestedGrant(g)
+          }
+        }
+        else {
+          const hydrated = hydrateIngestedSections(g, sectionsTemplate)
+          g.sections = hydrated
+          g.ingest = null
+          templates.addFromIngestedGrant(g)
+        }
 
         notifications.pushAsyncNotification({
           title: isReindex ? 'Grant re-indexed' : 'Grant ingested',
@@ -267,26 +300,80 @@ export const useLibraryStore = defineStore('library', () => {
     })
   }
 
-  function reindexGrant(grantId: string, stepMs = 1500) {
-    const notifications = useNotificationsStore()
+  /**
+   * Re-indexes a historical grant against the current active taxonomy.
+   * Production semantics: re-runs the ingestion/LLM parsing pipeline against the original stored
+   * .docx artifact in object storage, revalidates every extracted snippet against the current
+   * taxonomy, and executes transactional DB mutations reallocating snippet foreign keys across
+   * section tables while recalculating aggregate section sample counts (n).
+   */
+  function startReindexNow(grantId: string, stepMs = 1500) {
     const g = grants.value.find(x => x.id === grantId)
-    if (!g) return
-
-    if (g.ingest) {
-      notifications.push(`“${g.title}” is already being processed.`, { kind: 'info' })
-      return
-    }
+    if (!g || g.archived || g.ingest) return
 
     if (reviewDrawerGrantId.value === grantId) {
       reviewDrawerGrantId.value = null
     }
 
     const rawSections: GrantSection[] = g.sections
-      ? g.sections.map(sec => ({ ...sec }))
+      ? g.sections.map(sec => ({ ...sec, resolved: false, manuallyMapped: false }))
       : buildDefaultSectionsForGrant(g)
 
-    g.sections = null
+    // Keep g.sections intact until Stage 4 completes atomically.
     startIngestion(g.id, rawSections, stepMs, { isReindex: true })
+  }
+
+  function reindexGrant(grantId: string, stepMs = 1500, options?: { skipConfirm?: boolean }) {
+    const notifications = useNotificationsStore()
+    const confirm = useConfirmStore()
+    const g = grants.value.find(x => x.id === grantId)
+    if (!g || g.archived) return
+
+    if (g.ingest) {
+      notifications.push(`“${g.title}” is already being processed.`, { kind: 'info' })
+      return
+    }
+
+    if (options?.skipConfirm) {
+      startReindexNow(grantId, stepMs)
+      return
+    }
+
+    const manualNote = g.hasManualEdits
+      ? ' This grant has manual section remappings that will be overwritten.'
+      : ' Any manual section remappings on this grant will be overwritten.'
+
+    confirm.ask(
+      'Re-index document?',
+      `Re-indexing reprocesses “${g.title}” from scratch against the current section taxonomy and recalculates section sample counts.${manualNote}`,
+      'Re-index document',
+      () => startReindexNow(grantId, stepMs),
+      'primary',
+    )
+  }
+
+  async function downloadGrantDocx(grantId: string) {
+    const notifications = useNotificationsStore()
+    const g = grants.value.find(x => x.id === grantId)
+    if (!g) return
+
+    const safeFileName = g.file?.trim()
+      ? (g.file.endsWith('.docx') ? g.file : `${g.file}.docx`)
+      : `${g.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'historical-grant'}.docx`
+
+    notifications.push(`Downloading ${safeFileName}…`, { kind: 'info' })
+
+    const rawFile = uploadedFiles.get(grantId)
+    if (rawFile) {
+      triggerBrowserDownload(rawFile, safeFileName)
+      return
+    }
+
+    const grantForExport: GrantRecord = g.sections
+      ? g
+      : { ...g, sections: buildDefaultSectionsForGrant(g) }
+    const blob = await buildHistoricalGrantDocxBlob(grantForExport)
+    triggerBrowserDownload(blob, safeFileName)
   }
 
   function ingestGrant(payload: {
@@ -299,6 +386,7 @@ export const useLibraryStore = defineStore('library', () => {
     status: FundingStatus
     newValues: number
     sections: GrantSection[]
+    rawFile?: File
   }, stepMs = 1500): GrantRecord {
     const taxonomy = useTaxonomyStore()
 
@@ -327,6 +415,11 @@ export const useLibraryStore = defineStore('library', () => {
       newValues: payload.newValues,
       ingest: { at: 0 },
       sections: null,
+      archived: false,
+    }
+
+    if (payload.rawFile) {
+      uploadedFiles.set(grant.id, payload.rawFile)
     }
 
     grants.value.unshift(grant)
@@ -439,44 +532,189 @@ export const useLibraryStore = defineStore('library', () => {
         }
       }
       else {
+        const changed = sec.type.toLowerCase() !== upd.type.toLowerCase()
         sec.type = upd.type
         sec.customTypeName = undefined
         sec.grouping = taxonomy.groupOfSectionType(upd.type)
         sec.resolved = upd.resolved
+        if (changed) {
+          sec.manuallyMapped = true
+          g.hasManualEdits = true
+        }
       }
     }
 
-    templates.syncSectionLibraryForGrant(g, previousLabels)
+    if (newlyCreatedCount > 0) {
+      g.hasManualEdits = true
+    }
+
+    const { retired, reactivated } = templates.syncSectionLibraryForGrant(g, previousLabels)
 
     const remaining = reviewCount(g)
     reviewDrawerGrantId.value = null
-    const newTypesNote = newlyCreatedCount
-      ? ` ${newlyCreatedCount} new section ${newlyCreatedCount === 1 ? 'type' : 'types'} added to the library.`
-      : ''
+    const notes: string[] = []
+    if (newlyCreatedCount) {
+      notes.push(`${newlyCreatedCount} new section ${newlyCreatedCount === 1 ? 'type' : 'types'} added`)
+    }
+    if (reactivated.length) {
+      notes.push(`${reactivated.length} archived ${reactivated.length === 1 ? 'section' : 'sections'} reactivated`)
+    }
+    if (retired.length) {
+      notes.push(`${retired.length} empty ${retired.length === 1 ? 'section' : 'sections'} retired`)
+    }
+    const suffix = notes.length ? ` (${notes.join(' · ')}).` : '.'
     notifications.push(
       remaining
-        ? `Mappings saved. ${remaining} ${remaining === 1 ? 'section still needs' : 'sections still need'} review.${newTypesNote}`
-        : `Mappings saved. All ${g.sections.length} sections confirmed and indexed.${newTypesNote}`,
+        ? `Mappings saved. ${remaining} ${remaining === 1 ? 'section still needs' : 'sections still need'} review${suffix}`
+        : `Mappings saved. All ${g.sections.length} sections confirmed and indexed${suffix}`,
       { kind: remaining ? 'info' : 'ok' },
     )
   }
 
-  function removeGrant(grantId: string) {
+  /**
+   * Computes the exact impact of removing/archiving a grant before confirming:
+   * counts active snippets and identifies every taxonomy section whose remaining
+   * active snippet count drops to 0 (handling multi-snippet same-grant contributions
+   * and cascading empty parent retirement).
+   */
+  function computeGrantRemovalImpact(grantId: string): GrantRemovalImpact | null {
+    const templates = useTemplatesStore()
+    const taxonomy = useTaxonomyStore()
+    const g = grants.value.find(x => x.id === grantId && !x.archived)
+    if (!g) return null
+
+    const activeSections = (g.sections || []).filter(s => !s.archived)
+    const pg = templates.pastGrants.find(p => p.id === g.id && !p.archived)
+
+    const contribByLc = new Map<string, { label: string; count: number }>()
+    let snippetCount = 0
+
+    if (activeSections.length > 0) {
+      snippetCount = activeSections.length
+      for (const sec of activeSections) {
+        const label = (sec.type && sec.type !== '__new' ? sec.type : (sec.customTypeName || sec.heading)).trim()
+        if (!label) continue
+        const key = label.toLowerCase()
+        const prev = contribByLc.get(key)
+        if (prev) prev.count += 1
+        else contribByLc.set(key, { label, count: 1 })
+      }
+    }
+    else if (pg?.sections?.length) {
+      snippetCount = pg.sections.length
+      for (const label of pg.sections) {
+        const key = label.trim().toLowerCase()
+        if (!key) continue
+        const prev = contribByLc.get(key)
+        if (prev) prev.count += 1
+        else contribByLc.set(key, { label: label.trim(), count: 1 })
+      }
+    }
+
+    const sectionsToRetire: string[] = []
+    const retiredLc = new Set<string>()
+
+    for (const [key, { label, count }] of contribByLc.entries()) {
+      const entry = templates.sectionLibrary.find(e => e.title.toLowerCase() === key && !e.archived)
+      if (!entry) continue
+      if (entry.count - count <= 0) {
+        sectionsToRetire.push(entry.title)
+        retiredLc.add(key)
+      }
+    }
+
+    // Check cascading empty parents in taxonomy.sectionTypeCategories
+    for (const cat of taxonomy.sectionTypeCategories) {
+      const remainingActiveItems = cat.items.filter((item) => {
+        const itemLc = item.toLowerCase()
+        const alreadyArchived = (cat.archivedItems || []).some(a => a.toLowerCase() === itemLc)
+        return !alreadyArchived && !retiredLc.has(itemLc)
+      })
+      if (remainingActiveItems.length === 1) {
+        const sole = remainingActiveItems[0]
+        const entry = templates.sectionLibrary.find(e => e.title.toLowerCase() === sole.toLowerCase())
+        if (entry && entry.count <= 0 && !retiredLc.has(sole.toLowerCase())) {
+          retiredLc.add(sole.toLowerCase())
+          sectionsToRetire.push(sole)
+        }
+      }
+    }
+
+    return {
+      grantId: g.id,
+      grantTitle: g.title,
+      snippetCount,
+      sectionsToRetire,
+    }
+  }
+
+  /**
+   * Soft-deletes/archives a historical grant and all its snippets, removes it from active
+   * retrieval/template pools, and retires any section whose remaining active sample count drops to 0.
+   */
+  function archiveGrant(grantId: string): GrantRemovalImpact | null {
     const notifications = useNotificationsStore()
-    const confirm = useConfirmStore()
+    const templates = useTemplatesStore()
     const proto = usePrototypeStore()
-    const g = grants.value.find(x => x.id === grantId)
-    if (!g) return
+    const g = grants.value.find(x => x.id === grantId && !x.archived)
+    if (!g) return null
+
+    const impact = computeGrantRemovalImpact(grantId)
+    proto.clearTimer(`ingest-${grantId}`)
+    if (reviewDrawerGrantId.value === grantId) {
+      reviewDrawerGrantId.value = null
+    }
+
+    g.ingest = null
+    g.archived = true
+    g.archivedAt = new Date().toISOString()
+    if (g.sections) {
+      for (const sec of g.sections) {
+        sec.archived = true
+      }
+    }
+
+    const retired = templates.archiveGrantFromLibrary(g)
+    uploadedFiles.delete(grantId)
+
+    const snippetNote = impact?.snippetCount
+      ? ` ${impact.snippetCount} sample ${impact.snippetCount === 1 ? 'snippet' : 'snippets'} archived.`
+      : ''
+    const retireNote = retired.length
+      ? ` ${retired.length} unique ${retired.length === 1 ? 'section' : 'sections'} retired.`
+      : ''
+    notifications.push(`Removed “${g.title}” from the library.${snippetNote}${retireNote}`)
+    return impact
+  }
+
+  function removeGrant(grantId: string) {
+    const confirm = useConfirmStore()
+    const g = grants.value.find(x => x.id === grantId && !x.archived)
+    if (!g || g.ingest) return
+
+    const impact = computeGrantRemovalImpact(grantId)
+    const snippetCount = impact?.snippetCount ?? 0
+    const retired = impact?.sectionsToRetire ?? []
+
+    const snippetClause = snippetCount > 0
+      ? `archive ${snippetCount} sample ${snippetCount === 1 ? 'snippet' : 'snippets'}`
+      : 'archive this grant record'
+
+    let retireClause = ''
+    if (retired.length > 0) {
+      const preview = retired.slice(0, 3).join(', ')
+      const more = retired.length > 3 ? ` +${retired.length - 3} more` : ''
+      retireClause = ` and retire ${retired.length} unique ${retired.length === 1 ? 'section' : 'sections'} (${preview}${more}) that have no other active library samples`
+    }
 
     confirm.ask(
       'Remove from library?',
-      `“${g.title}” and its chunks will be removed from the semantic database, so new drafts can no longer draw on it. Drafts that already used its text keep it.`,
-      'Remove',
+      `Removing “${g.title}” will ${snippetClause}${retireClause}. Archived snippets will no longer appear in templates or retrieval; drafts that already used its text keep it.`,
+      'Remove from library',
       () => {
-        proto.clearTimer(`ingest-${grantId}`)
-        grants.value = grants.value.filter(x => x.id !== grantId)
-        notifications.push(`Removed “${g.title}” from the library.`)
+        archiveGrant(grantId)
       },
+      'danger',
     )
   }
 
@@ -538,6 +776,7 @@ export const useLibraryStore = defineStore('library', () => {
 
   return {
     grants,
+    activeGrants,
     uploadDialogOpen,
     uploadInitialScenario,
     uploadInitialPresetId,
@@ -554,6 +793,9 @@ export const useLibraryStore = defineStore('library', () => {
     closeReviewDrawer,
     ingestGrant,
     reindexGrant,
+    downloadGrantDocx,
+    computeGrantRemovalImpact,
+    archiveGrant,
     saveSectionMappings,
     removeGrant,
     ensureSampleGrant,

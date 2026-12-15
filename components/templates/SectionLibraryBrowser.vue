@@ -30,7 +30,7 @@ const RULE_LABELS: Record<ConfiguredSectionRule, string> = {
 
 const filtered = computed(() => {
   const q = query.value.toLowerCase().trim()
-  return templates.sectionLibrary
+  return templates.activeSectionLibrary
     .filter((entry) => {
       if (levelFilter.value !== 'All' && `H${entry.level}` !== levelFilter.value) return false
       return !q || entry.title.toLowerCase().includes(q)
@@ -50,7 +50,7 @@ const headingSub = computed(() => {
   return 'Click + Add on each canonical section to build your outline first. New sections start as Not specified — click Done adding or any section on the left to configure its rule.'
 })
 
-const ingestedCount = computed(() => Math.max(library.grants.length, templates.pastGrants.length))
+const ingestedCount = computed(() => Math.max(library.activeGrants.length, templates.activePastGrants.length))
 
 function countInTemplate(title: string): number {
   const lower = title.toLowerCase()
@@ -97,7 +97,7 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
     </div>
 
     <!-- Day 0 Empty Section Library State -->
-    <div v-if="templates.sectionLibrary.length === 0" class="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+    <div v-if="templates.activeSectionLibrary.length === 0" class="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
       <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-gw-primary-50 text-gw-primary">
         <GwIcon name="list" :size="24" />
       </div>
@@ -176,7 +176,7 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
       </div>
 
       <div class="text-xs text-gw-faint">
-        {{ filtered.length }} of {{ templates.sectionLibrary.length }} canonical sections
+        {{ filtered.length }} of {{ templates.activeSectionLibrary.length }} canonical sections
       </div>
 
       <ul class="max-h-[540px] flex-1 divide-y divide-gw-surface-4 overflow-y-auto rounded-md border border-gw-line">

@@ -51,6 +51,7 @@ describe('Day-0 Seed, Dynamic Section Learning, Bell Notifications & In-Memory S
 
     proto.initScenario('empty')
     expect(taxonomy.allSectionTypes).toHaveLength(0)
+    expect(taxonomy.sectionTypeOptions).toHaveLength(0)
 
     // Upload #1 (HR-MDS) on Day 0
     const preset1 = SAMPLE_UPLOAD_PRESETS[0]
@@ -103,6 +104,12 @@ describe('Day-0 Seed, Dynamic Section Learning, Bell Notifications & In-Memory S
     // Verify H1/H2/H3 Table-of-Contents hierarchy: H2 "Clinical Practice Barriers" is grouped under its parent H1 "Statement of Need"
     const stmtNeedGroup = taxonomy.sectionTypeCategories.find(c => c.name === 'Statement of Need')
     expect(stmtNeedGroup?.items).toContain('Clinical Practice Barriers')
+    const stmtNeedOpt = taxonomy.sectionTypeOptions.find(o => o.value === 'Statement of Need')
+    const barriersOpt = taxonomy.sectionTypeOptions.find(o => o.value === 'Clinical Practice Barriers')
+    expect(stmtNeedOpt?.level).toBe(1)
+    expect(stmtNeedOpt?.label).toContain('H1')
+    expect(barriersOpt?.level).toBe(2)
+    expect(barriersOpt?.label).toContain('H2')
 
     // Upload #2 (AML QI) now dynamically matches against Upload #1's saved section types
     const preset2 = SAMPLE_UPLOAD_PRESETS[1]
@@ -134,9 +141,12 @@ describe('Day-0 Seed, Dynamic Section Learning, Bell Notifications & In-Memory S
     }
     library.saveSectionMappings(grant2.id, updates2)
 
-    // New H3 under known H1 ("Statement of Need") is placed under that H1
+    // New H3 under known H1 ("Statement of Need") is placed under that H1 with level 3
     const updatedStmtNeed = taxonomy.sectionTypeCategories.find(c => c.name === 'Statement of Need')
     expect(updatedStmtNeed?.items).toContain('MRD Turnaround & Transplant Referral Delays')
+    const mrdOpt = taxonomy.sectionTypeOptions.find(o => o.value === 'MRD Turnaround & Transplant Referral Delays')
+    expect(mrdOpt?.level).toBe(3)
+    expect(mrdOpt?.label).toContain('H3')
 
     // New H1 ("Quality Improvement Methodology") is inserted right after its preceding known H1 ("Learning Objectives")
     const loIdx = taxonomy.sectionTypeCategories.findIndex(c => c.name === 'Learning Objectives')
@@ -321,5 +331,157 @@ describe('Template Builder Canonical Section Library, Per-Section Retrieval & Fa
     // Non-AI blank section has filters and matchDraftContext stripped
     expect(saved.sections?.[2].filters).toBeNull()
     expect(saved.sections?.[2].matchDraftContext).toBe(false)
+  })
+
+  it('archives grants with remainingActive===0 section retirement, handles multi-snippet same-grant removal, and reactivates archived sections cleanly', () => {
+    vi.useFakeTimers()
+    const proto = usePrototypeStore()
+    const taxonomy = useTaxonomyStore()
+    const library = useLibraryStore()
+    const templates = useTemplatesStore()
+
+    proto.initScenario('empty')
+
+    // Ingest Grant #1 with 2 snippets mapped to the same section ("Case Studies") plus 1 unique H2
+    const grant1 = library.ingestGrant({
+      title: 'Oncology Multi-Snippet Grant',
+      file: 'oncology-multi.docx',
+      ta: 'Oncology',
+      disease: 'Higher-Risk MDS',
+      formats: ['Educational Learning Pathway'],
+      supporters: ['Supporter A'],
+      status: 'Approved',
+      newValues: 3,
+      sections: [
+        { id: 'ms-1', level: 1, heading: 'Executive Overview', excerpt: 'Exec', type: '__new', needsReview: true, help: '' },
+        { id: 'ms-2', level: 2, heading: 'Case Studies', excerpt: 'Case 1', type: '__new', needsReview: true, help: '' },
+        { id: 'ms-3', level: 2, heading: 'Case Studies', excerpt: 'Case 2', type: '__new', needsReview: true, help: '' },
+      ],
+    }, 100)
+    vi.advanceTimersByTime(500)
+
+    const map1: Record<string, SectionMappingUpdate> = {}
+    for (const sec of grant1.sections!) {
+      map1[sec.id] = { mode: 'new', type: '__new', customName: sec.heading, resolved: true }
+    }
+    library.saveSectionMappings(grant1.id, map1)
+
+    const caseEntry = templates.sectionLibrary.find(e => e.title === 'Case Studies')
+    expect(caseEntry?.count).toBe(2)
+
+    // Impact check: even though n=2, BOTH snippets belong to grant1 -> remainingActive === 0 -> must retire!
+    const impact = library.computeGrantRemovalImpact(grant1.id)
+    expect(impact?.snippetCount).toBe(3)
+    expect(impact?.sectionsToRetire).toContain('Case Studies')
+    expect(impact?.sectionsToRetire).toContain('Executive Overview')
+
+    library.archiveGrant(grant1.id)
+
+    expect(library.activeGrants).toHaveLength(0)
+    expect(templates.activeSectionLibrary).toHaveLength(0)
+    expect(templates.activePastGrants).toHaveLength(0)
+    expect(taxonomy.allSectionTypes).not.toContain('Case Studies')
+    expect(templates.isSectionArchived('Case Studies')).toBe(true)
+
+    // Existing template referencing retired section falls back cleanly to tier: 'none'
+    const resolution = templates.resolveSectionRetrieval(
+      {
+        id: 'tsec',
+        title: 'Case Studies',
+        rule: 'ai',
+        prompt: '',
+        note: '',
+        required: true,
+        lockEdit: false,
+        level: 2,
+        filters: null,
+        grantId: null,
+      },
+      { ta: 'Oncology', disease: 'Higher-Risk MDS' },
+    )
+    expect(resolution.passages).toBe(0)
+    expect(resolution.tier).toBe('none')
+
+    // Reactivating archived section name on a new grant reuses the existing SectionLibraryEntry (no duplicates)
+    const grant2 = library.ingestGrant({
+      title: 'Follow-Up Grant',
+      file: 'follow-up.docx',
+      ta: 'Oncology',
+      disease: 'Higher-Risk MDS',
+      formats: ['Educational Learning Pathway'],
+      supporters: ['Supporter A'],
+      status: 'Approved',
+      newValues: 0,
+      sections: [
+        { id: 'fu-1', level: 1, heading: 'Executive Overview', excerpt: 'Exec 2', type: '__new', needsReview: true, help: '' },
+        { id: 'fu-2', level: 2, heading: 'case studies', excerpt: 'Case 3', type: '__new', needsReview: true, help: '' },
+      ],
+    }, 100)
+    vi.advanceTimersByTime(500)
+
+    const map2: Record<string, SectionMappingUpdate> = {}
+    for (const sec of grant2.sections!) {
+      map2[sec.id] = { mode: 'new', type: '__new', customName: sec.heading, resolved: true }
+    }
+    library.saveSectionMappings(grant2.id, map2)
+
+    const caseEntries = templates.sectionLibrary.filter(e => e.title.toLowerCase() === 'case studies')
+    expect(caseEntries).toHaveLength(1)
+    expect(caseEntries[0].archived).toBe(false)
+    expect(caseEntries[0].count).toBe(1)
+    expect(taxonomy.allSectionTypes).toContain('Case Studies')
+
+    vi.useRealTimers()
+  })
+
+  it('keeps g.sections and sectionLibrary counts intact during Stages 1-3 of re-index and swaps atomically at Stage 4', () => {
+    vi.useFakeTimers()
+    const proto = usePrototypeStore()
+    const library = useLibraryStore()
+    const templates = useTemplatesStore()
+
+    proto.initScenario('empty')
+
+    const grant = library.ingestGrant({
+      title: 'Reindex Atomic Grant',
+      file: 'reindex-atomic.docx',
+      ta: 'Oncology',
+      disease: 'Higher-Risk MDS',
+      formats: ['Educational Learning Pathway'],
+      supporters: ['Supporter A'],
+      status: 'Approved',
+      newValues: 3,
+      sections: [
+        { id: 'ra-1', level: 1, heading: 'Executive Overview', excerpt: 'Exec', type: '__new', needsReview: true, help: '' },
+        { id: 'ra-2', level: 2, heading: 'Custom Gap Section', excerpt: 'Gap', type: '__new', needsReview: true, help: '' },
+      ],
+    }, 100)
+    vi.advanceTimersByTime(500)
+
+    // Save initial mappings
+    const updates: Record<string, SectionMappingUpdate> = {}
+    for (const sec of grant.sections!) {
+      updates[sec.id] = { mode: 'new', type: '__new', customName: sec.heading, resolved: true }
+    }
+    library.saveSectionMappings(grant.id, updates)
+    expect(templates.activeSectionLibrary).toHaveLength(2)
+
+    // Start re-index (skip confirm dialog in unit test)
+    library.reindexGrant(grant.id, 100, { skipConfirm: true })
+
+    // Mid-interval (Stage 2): g.sections and activeSectionLibrary remain completely intact!
+    vi.advanceTimersByTime(200)
+    expect(grant.ingest?.isReindex).toBe(true)
+    expect(grant.sections).toHaveLength(2)
+    expect(templates.activeSectionLibrary).toHaveLength(2)
+
+    // Complete Stage 4: atomic swap & metadata update
+    vi.advanceTimersByTime(300)
+    expect(grant.ingest).toBeNull()
+    expect(grant.date).toBe('Re-indexed today')
+    expect(grant.hasManualEdits).toBe(false)
+    expect(templates.activeSectionLibrary).toHaveLength(2)
+
+    vi.useRealTimers()
   })
 })
