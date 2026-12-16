@@ -6,6 +6,31 @@ const templates = useTemplatesStore()
 const scopeFilter = ref('All')
 const query = ref('')
 const openMenuId = ref<string | null>(null)
+const menuPos = ref<{ top: number; left: number; openUp: boolean }>({ top: 0, left: 0, openUp: false })
+
+const openMenuTemplate = computed(() =>
+  openMenuId.value ? templates.templates.find(t => t.id === openMenuId.value) ?? null : null,
+)
+
+function toggleRowMenu(tplId: string, event: MouseEvent) {
+  if (openMenuId.value === tplId) {
+    openMenuId.value = null
+    return
+  }
+  const btn = event.currentTarget as HTMLElement | null
+  if (btn) {
+    const rect = btn.getBoundingClientRect()
+    const menuWidth = 200
+    const menuHeight = 160
+    const openUp = rect.bottom + menuHeight > window.innerHeight - 16
+    menuPos.value = {
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+      openUp,
+    }
+  }
+  openMenuId.value = tplId
+}
 
 const SCOPE_FILTERS = computed(() => {
   const uniqueTas = new Set<string>()
@@ -169,27 +194,10 @@ const filtered = computed(() => {
                     :aria-label="`More actions for ${tpl.name}`"
                     aria-haspopup="menu"
                     :aria-expanded="openMenuId === tpl.id"
-                    @click="openMenuId = openMenuId === tpl.id ? null : tpl.id"
+                    @click="toggleRowMenu(tpl.id, $event)"
                   >
                     <GwIcon name="kebab" />
                   </button>
-                  <div
-                    v-if="openMenuId === tpl.id"
-                    role="menu"
-                    class="gw-menu right-1 w-[200px]"
-                    :class="filtered.length > 3 && i >= filtered.length - 2 ? 'bottom-11' : 'top-11'"
-                  >
-                    <NuxtLink :to="`/templates/${tpl.id}`" role="menuitem" class="gw-menu__item no-underline">
-                      <GwIcon name="pencil" /> Edit template
-                    </NuxtLink>
-                    <button type="button" role="menuitem" class="gw-menu__item" @click="templates.duplicateTemplate(tpl.id); openMenuId = null">
-                      <GwIcon name="copy" /> Duplicate
-                    </button>
-                    <div class="my-1.5 h-px bg-gw-surface-4" />
-                    <button type="button" role="menuitem" class="gw-menu__item text-gw-error" @click="templates.deleteTemplate(tpl.id); openMenuId = null">
-                      <GwIcon name="trash" /> Delete
-                    </button>
-                  </div>
                 </td>
               </tr>
             </tbody>
@@ -205,13 +213,51 @@ const filtered = computed(() => {
       </template>
     </section>
 
-    <button
-      v-if="openMenuId"
-      type="button"
-      tabindex="-1"
-      aria-label="Close menu"
-      class="fixed inset-0 z-20 cursor-default border-0 bg-transparent"
-      @click="openMenuId = null"
-    />
+    <Teleport to="body">
+      <button
+        v-if="openMenuId"
+        type="button"
+        tabindex="-1"
+        aria-label="Close menu"
+        class="fixed inset-0 z-40 cursor-default border-0 bg-transparent"
+        @click="openMenuId = null"
+      />
+      <div
+        v-if="openMenuTemplate"
+        role="menu"
+        class="gw-menu fixed z-50 w-[200px]"
+        :style="{
+          top: `${menuPos.top}px`,
+          left: `${menuPos.left}px`,
+          transform: menuPos.openUp ? 'translateY(-100%)' : undefined,
+        }"
+      >
+        <NuxtLink
+          :to="`/templates/${openMenuTemplate.id}`"
+          role="menuitem"
+          class="gw-menu__item no-underline"
+          @click="openMenuId = null"
+        >
+          <GwIcon name="pencil" /> Edit template
+        </NuxtLink>
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item"
+          @click="templates.duplicateTemplate(openMenuTemplate.id); openMenuId = null"
+        >
+          <GwIcon name="copy" /> Duplicate
+        </button>
+        <div class="my-1.5 h-px bg-gw-surface-4" />
+        <button
+          type="button"
+          role="menuitem"
+          class="gw-menu__item text-gw-error"
+          @click="templates.deleteTemplate(openMenuTemplate.id); openMenuId = null"
+        >
+          <GwIcon name="trash" /> Delete
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>

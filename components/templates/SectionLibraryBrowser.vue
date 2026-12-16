@@ -52,9 +52,12 @@ const headingSub = computed(() => {
 
 const ingestedCount = computed(() => Math.max(library.activeGrants.length, templates.activePastGrants.length))
 
-function countInTemplate(title: string): number {
+function isAlreadyInOutline(title: string): boolean {
   const lower = title.toLowerCase()
-  return props.existingTitles.filter(t => t === lower).length
+  if (props.mode === 'replace' && props.activeTitle?.toLowerCase() === lower) {
+    return false
+  }
+  return props.existingTitles.includes(lower)
 }
 
 function levelTagClass(level: 1 | 2 | 3) {
@@ -120,6 +123,7 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
           <button
             type="button"
             class="gw-btn gw-btn--outlined gw-btn--xs"
+            :disabled="isAlreadyInOutline('Executive Summary')"
             @click="addDay0Starter('Executive Summary', 'ai')"
           >
             + Executive Summary (AI Draft)
@@ -127,6 +131,7 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
           <button
             type="button"
             class="gw-btn gw-btn--outlined gw-btn--xs"
+            :disabled="isAlreadyInOutline('Outcomes Measurement Plan')"
             @click="addDay0Starter('Outcomes Measurement Plan', 'latest')"
           >
             + Outcomes Plan (Use Latest)
@@ -134,6 +139,7 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
           <button
             type="button"
             class="gw-btn gw-btn--outlined gw-btn--xs"
+            :disabled="isAlreadyInOutline('Quality Improvement Methodology')"
             @click="addDay0Starter('Quality Improvement Methodology', 'specific')"
           >
             + QI Methodology (Use Specific)
@@ -183,7 +189,11 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
         <li v-for="entry in filtered" :key="entry.title">
           <button
             type="button"
-            class="flex w-full cursor-pointer items-center gap-3 bg-white px-3.5 py-2.5 text-left hover:bg-gw-primary-50"
+            :disabled="isAlreadyInOutline(entry.title)"
+            class="flex w-full items-center gap-3 px-3.5 py-2.5 text-left"
+            :class="isAlreadyInOutline(entry.title)
+              ? 'cursor-not-allowed bg-gw-surface-2 opacity-65'
+              : 'cursor-pointer bg-white hover:bg-gw-primary-50'"
             @click="$emit('pick', entry)"
           >
             <span
@@ -201,12 +211,15 @@ function addDay0Starter(title: string, rule: ConfiguredSectionRule) {
               </span>
             </span>
             <span
-              v-if="mode !== 'replace' && countInTemplate(entry.title) > 0"
+              v-if="isAlreadyInOutline(entry.title)"
               class="gw-chip h-5 shrink-0 text-[10.5px] leading-5"
             >
-              In outline ({{ countInTemplate(entry.title) }})
+              In outline
             </span>
-            <span class="inline-flex shrink-0 items-center gap-1 text-xs font-medium uppercase tracking-[0.4px] text-gw-primary">
+            <span
+              v-else
+              class="inline-flex shrink-0 items-center gap-1 text-xs font-medium uppercase tracking-[0.4px] text-gw-primary"
+            >
               <GwIcon name="plus" :size="14" />
               {{ mode === 'replace' ? 'Use' : 'Add' }}
             </span>

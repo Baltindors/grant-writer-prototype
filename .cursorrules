@@ -2,7 +2,12 @@
 
 Frontend-only Nuxt 3 prototype for Scientific Affairs › Grant Writer (PRIME Admin 3). There is no backend.
 
-Product behavior is in `docs/project-context.md` and `IMPLEMENTATION.md` (Section 8 business rules). `_claude-export/` is an archived static HTML/CSS/JS reference — do not edit it.
+## Documentation
+
+- `docs/project-context.md` — Prototype map (routes, Pinia stores, utilities, Day 0 vs. Full Library scenarios, invariants).
+- `docs/production-architecture.md` — Target Admin 3 production architecture (Single-Source Structured AST → Direct OpenXML `.dotx`/`ZipArchive`/`XMLWriter`, concurrency, and Historical Grant Lifecycle contracts).
+- `IMPLEMENTATION.md` — Business rules (Section 8) and Laravel 11 API contract (Section 9).
+- `_claude-export/` — Archived static HTML/CSS/JS reference; do not edit it.
 
 ## Code
 

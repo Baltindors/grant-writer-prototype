@@ -43,21 +43,24 @@ export function hasActiveTagFilters(filters: Record<TagDim, string[]>): boolean 
   return ALL_DIMS.some(dim => (filters[dim] || []).length > 0)
 }
 
+function deepClone<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val)) as T
+}
+
 function sanitizeSectionForSave(sec: TemplateSection): TemplateSection {
-  const copy = structuredClone(sec)
+  const copy = deepClone(sec)
   if (copy.rule === 'blank' || copy.rule === 'unset') {
     copy.filters = null
     copy.matchDraftContext = false
     copy.grantId = null
   }
-  else if (copy.rule === 'latest' || copy.rule === 'specific') {
+  else if (copy.rule === 'specific') {
     copy.matchDraftContext = false
-    if (copy.rule === 'latest') copy.grantId = null
     const norm = normalizeTagFilters(copy.filters)
     copy.filters = hasActiveTagFilters(norm) ? norm : null
   }
   else {
-    // AI Draft
+    // AI Draft or Use Latest
     copy.grantId = null
     const norm = normalizeTagFilters(copy.filters)
     if (copy.matchDraftContext) {
@@ -104,17 +107,17 @@ export const useTemplatesStore = defineStore('templates', () => {
 
   function toSnapshot() {
     return {
-      templates: structuredClone(templates.value),
-      sectionLibrary: structuredClone(sectionLibrary.value),
-      pastGrants: structuredClone(pastGrants.value),
-      pastGrantText: structuredClone(pastGrantText.value),
+      templates: deepClone(templates.value),
+      sectionLibrary: deepClone(sectionLibrary.value),
+      pastGrants: deepClone(pastGrants.value),
+      pastGrantText: deepClone(pastGrantText.value),
     }
   }
 
   function sectionsForTemplate(tpl: TemplateRecord): TemplateSection[] {
-    if (tpl.sections && tpl.sections.length) return structuredClone(tpl.sections)
-    if (tpl.preset && TEMPLATE_PRESETS[tpl.preset]) return structuredClone(TEMPLATE_PRESETS[tpl.preset])
-    return structuredClone(TEMPLATE_PRESETS['oncology-qi'])
+    if (tpl.sections && tpl.sections.length) return deepClone(tpl.sections)
+    if (tpl.preset && TEMPLATE_PRESETS[tpl.preset]) return deepClone(TEMPLATE_PRESETS[tpl.preset])
+    return deepClone(TEMPLATE_PRESETS['oncology-qi'])
   }
 
   function templateCounts(tpl: TemplateRecord): TemplateCounts {
@@ -135,7 +138,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     if (idx < 0) return
     const src = templates.value[idx]
     const copy: TemplateRecord = {
-      ...structuredClone(src),
+      ...deepClone(src),
       id: `${src.id}-c${Date.now()}`,
       name: `${src.name} (Copy)`,
       updated: 'Today',
@@ -639,7 +642,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     const diseases = new Set<string>()
     let hasMatchDraftContext = false
     for (const s of secs) {
-      if (s.rule === 'ai' && s.matchDraftContext) {
+      if ((s.rule === 'ai' || s.rule === 'latest') && s.matchDraftContext) {
         hasMatchDraftContext = true
       }
       if (s.rule !== 'blank' && s.filters) {

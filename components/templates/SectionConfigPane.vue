@@ -14,7 +14,6 @@ const emit = defineEmits<{
   patch: [fields: Partial<TemplateSection>]
   setLevel: [level: 1 | 2 | 3]
   openReplace: []
-  duplicate: []
   remove: []
   prev: []
   next: []
@@ -165,9 +164,6 @@ function pickRule(nextRule: SectionRule) {
         </div>
         <h3 class="mt-0.5 text-lg font-medium leading-6 text-gw-ink">{{ section.title }}</h3>
       </div>
-      <button type="button" class="gw-icon-btn" title="Duplicate section" aria-label="Duplicate section" @click="$emit('duplicate')">
-        <GwIcon name="copy" />
-      </button>
       <button type="button" class="gw-icon-btn" title="Delete section" aria-label="Delete section" @click="$emit('remove')">
         <GwIcon name="trash" />
       </button>
@@ -394,7 +390,7 @@ function pickRule(nextRule: SectionRule) {
                 Match Draft’s Therapeutic Area &amp; Disease State at generation time
               </div>
               <div class="text-[11px] text-gw-muted">
-                Dynamically scopes TA &amp; Disease to each writer’s Draft selections (falls back cleanly if 0 exact disease samples exist).
+                Dynamically scopes TA &amp; Disease to each writer’s Draft selections. If no matching samples exist, the AI drafts using the draft’s context and prompt instructions with no previous samples.
               </div>
             </div>
             <button
@@ -436,12 +432,12 @@ function pickRule(nextRule: SectionRule) {
           </div>
           <div
             v-else-if="section.matchDraftContext"
-            class="mt-2.5 flex items-center gap-1.5 text-xs text-gw-primary-700"
+            class="mt-2.5 flex items-start gap-1.5 text-xs text-gw-primary-700"
           >
-            <GwIcon name="sparkle" :size="14" />
+            <GwIcon name="sparkle" :size="14" class="mt-0.5 shrink-0" />
             <span>
               Dynamic retrieval: scopes to the Draft’s TA &amp; Disease at generation time
-              ({{ passageEst.passages }} {{ section.title }} {{ passageEst.passages === 1 ? 'passage' : 'passages' }} in current pool).
+              ({{ passageEst.passages }} {{ section.title }} {{ passageEst.passages === 1 ? 'passage' : 'passages' }} in current pool). If no samples match a draft’s TA or Disease State, the AI will draft using the draft’s context and prompt instructions with no previous samples.
             </span>
           </div>
           <div
@@ -462,7 +458,7 @@ function pickRule(nextRule: SectionRule) {
           >
             <GwIcon name="warn" :size="14" class="mt-0.5 shrink-0 text-gw-warning" />
             <span>
-              0 matching “{{ section.title }}” passages for this filter combination. Remove or widen a filter so the AI has historical reference samples.
+              0 matching “{{ section.title }}” passages for this filter combination. The AI will draft using the draft’s context and prompt instructions with no previous samples — or remove/widen a filter to include reference samples.
             </span>
           </div>
         </fieldset>
@@ -477,27 +473,78 @@ function pickRule(nextRule: SectionRule) {
         </p>
         <fieldset class="rounded-md border border-gw-line bg-white px-3.5 pb-3.5 pt-2.5">
           <legend class="px-1.5 text-xs font-medium text-gw-ink-2">Match past grants by tag</legend>
+
+          <!-- Dynamic Match Draft Context Toggle -->
+          <div class="mb-2.5 flex items-center justify-between gap-3 rounded border border-gw-surface-4 bg-gw-surface-2 px-3 py-2">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-gw-ink">
+                Match Draft’s Therapeutic Area &amp; Disease State at generation time
+              </div>
+              <div class="text-[11px] text-gw-muted">
+                Dynamically scopes TA &amp; Disease to each writer’s Draft selections. If no matching past grant exists for that TA or Disease State, this section will be left blank.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="Boolean(section.matchDraftContext)"
+              aria-label="Match Draft’s Therapeutic Area and Disease State at generation time"
+              class="relative h-6 w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+              @click="toggleMatchDraftContext"
+            >
+              <span
+                class="absolute inset-x-1 top-[5px] h-3.5 rounded-full transition-colors"
+                :class="section.matchDraftContext ? 'bg-gw-primary/50' : 'bg-black/35'"
+              />
+              <span
+                class="absolute top-0.5 h-5 w-5 rounded-full shadow transition-all"
+                :class="section.matchDraftContext ? 'left-[22px] bg-gw-primary' : 'left-0.5 bg-[#fafafa]'"
+              />
+            </button>
+          </div>
+
           <TagFilterRows
             :filters="effectiveFilters"
+            :match-draft-context="Boolean(section.matchDraftContext)"
             @add="addTag"
             @remove="removeTag"
           />
+
+          <div
+            v-if="section.matchDraftContext && templates.pastGrants.length > 0"
+            class="mt-2.5 flex items-start gap-1.5 text-xs text-gw-primary-700"
+          >
+            <GwIcon name="sparkle" :size="14" class="mt-0.5 shrink-0" />
+            <span>
+              Dynamic latest match: copies the most recent “{{ section.title }}” section matching the Draft’s TA &amp; Disease State at generation time
+              ({{ matches.length }} {{ matches.length === 1 ? 'past grant' : 'past grants' }} in current pool). If no matching grant exists for that TA or Disease State, this section will be left blank.
+            </span>
+          </div>
         </fieldset>
         <PastGrantPreview
-          v-if="chosenGrant"
+          v-if="chosenGrant && !section.matchDraftContext"
           :grant="chosenGrant"
           :section-title="section.title"
           rule="latest"
           :match-count="matches.length"
           label="Previewing latest match:"
         />
-        <div v-else class="flex items-start gap-2.5 rounded bg-gw-warning-bg px-3.5 py-3 text-[13px] text-gw-warning-ink">
-          <GwIcon name="warn" :size="16" class="mt-0.5 text-gw-warning" />
-          <span v-if="templates.pastGrants.length === 0">
-            No historical grants match yet. <NuxtLink to="/library" class="font-medium underline">Ingest grants in the Library</NuxtLink> to enable automatic latest-match previews.
+        <div
+          v-else-if="templates.pastGrants.length === 0"
+          class="flex items-start gap-2.5 rounded bg-gw-warning-bg px-3.5 py-3 text-[13px] text-gw-warning-ink"
+        >
+          <GwIcon name="warn" :size="16" class="mt-0.5 shrink-0 text-gw-warning" />
+          <span>
+            No historical grants match yet. <NuxtLink to="/library" class="font-medium underline">Ingest grants in the Library</NuxtLink> to enable automatic latest-match previews — until then, this section will be left blank.
           </span>
-          <span v-else>
-            No past grant has a “{{ section.title }}” section with these tags. Remove a filter to widen the match.
+        </div>
+        <div
+          v-else-if="!chosenGrant"
+          class="flex items-start gap-2.5 rounded bg-gw-warning-bg px-3.5 py-3 text-[13px] text-gw-warning-ink"
+        >
+          <GwIcon name="warn" :size="16" class="mt-0.5 shrink-0 text-gw-warning" />
+          <span>
+            No past grant has a “{{ section.title }}” section with these tags. This section will be left blank at generation time unless you remove a filter to widen the match.
           </span>
         </div>
       </div>

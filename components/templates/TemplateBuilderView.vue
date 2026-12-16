@@ -318,25 +318,12 @@ function openAddSub(parentId: string) {
   rowMenuId.value = null
 }
 
-function duplicateSection(secId: string) {
-  const idx = sections.value.findIndex(s => s.id === secId)
-  if (idx < 0 || sections.value.length >= MAX_SECTIONS) return
-  const copy = makeNewSection({ ...structuredClone(sections.value[idx]), title: `${sections.value[idx].title} (copy)` })
-  const end = blockEnd(sections.value, idx)
-  sections.value = [...sections.value.slice(0, end), copy, ...sections.value.slice(end)]
-  activeId.value = copy.id
-  browse.value = null
-  rowMenuId.value = null
-  dirty.value = true
-  notifications.push('Section duplicated.')
-}
-
 function removeSection(secId: string) {
   const idx = sections.value.findIndex(s => s.id === secId)
   if (idx < 0) return
   const end = blockEnd(sections.value, idx)
   const kids = end - idx - 1
-  const before = structuredClone(sections.value)
+  const before = JSON.parse(JSON.stringify(sections.value)) as TemplateSection[]
   const prevActive = activeId.value
   const removedTitle = sections.value[idx].title
   const removedIncludesActive = sections.value.slice(idx, end).some(s => s.id === activeId.value)
@@ -395,13 +382,16 @@ function onDrop(targetId: string) {
 function pickFromLibrary(entry: SectionLibraryEntry) {
   const br = activeBrowse.value
   if (!br) return
+  const targetLower = entry.title.toLowerCase()
   if (br.mode === 'replace') {
+    if (sections.value.some(s => s.id !== activeId.value && s.title.toLowerCase() === targetLower)) return
     patchActive({ title: entry.title })
     browse.value = null
     notifications.push(`Section changed to “${entry.title}”.`)
     return
   }
   if (sections.value.length >= MAX_SECTIONS) return
+  if (sections.value.some(s => s.title.toLowerCase() === targetLower)) return
 
   let nextList: TemplateSection[]
   let created: TemplateSection
@@ -497,7 +487,7 @@ const browseParent = computed(() =>
           <GwIcon name="warn" :size="14" />
           {{ otherIssueCount }} {{ otherIssueCount === 1 ? 'section needs' : 'sections need' }} setup
         </span>
-        <NuxtLink to="/templates" class="gw-btn gw-btn--outlined">Cancel</NuxtLink>
+        <NuxtLink to="/templates" class="gw-btn gw-btn--outlined">{{ dirty ? 'Cancel' : 'Close' }}</NuxtLink>
         <button
           type="button"
           class="gw-btn gw-btn--primary"
@@ -697,7 +687,6 @@ const browseParent = computed(() =>
           @patch="patchActive"
           @set-level="setActiveLevel"
           @open-replace="browse = { mode: 'replace' }"
-          @duplicate="duplicateSection(activeSection.id)"
           @remove="removeSection(activeSection.id)"
           @prev="revealByIndex(activeIndex - 1)"
           @next="revealByIndex(activeIndex + 1)"
@@ -732,9 +721,6 @@ const browseParent = computed(() =>
           @click="openAddSub(rowMenuSection.id)"
         >
           <GwIcon name="plus" /> Add subsection
-        </button>
-        <button type="button" role="menuitem" class="gw-menu__item" @click="duplicateSection(rowMenuSection.id)">
-          <GwIcon name="copy" /> Duplicate
         </button>
         <button
           type="button"
